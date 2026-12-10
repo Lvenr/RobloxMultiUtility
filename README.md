@@ -1,5 +1,8 @@
 # Roblox Multi-Utility (`alpha v1.0`)
 
+> **Note on Windows SmartScreen:** Because this open-source app does not use a paid Microsoft EV certificate, Windows SmartScreen may show a warning on first launch. Click **"More info"** ➔ **"Run anyway"**. You can verify the file safety anytime via the [VirusTotal Scan Report](https://www.virustotal.com/gui/file/fef2f1a5c03562bebb85e3dddc3e063d939e6d86760dc2d7a009420a3d1053d1/detection).
+
+
 ###  Quick Start (For Users)
 
 1. Go to the [**Releases**](../../releases) tab on the right.
