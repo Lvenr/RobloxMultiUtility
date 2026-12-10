@@ -21,7 +21,7 @@
 
 ###  Key Features
 
-#### 🏠 Place Hub & UI
+####  Place Hub & UI
 * **Mini-HUD (`◰`):** Smoothly collapses into a compact `265×56 px` overlay above the game window displaying the remaining timer, current stat, and guard status.
 * **Customization & Animations:** 3 visual themes (*Dark*, *OLED*, *Light*), HSV accent color picker, dynamic **RGB rainbow mode**, window opacity slider, and smooth hardware-accelerated WPF animations (`QuarticEase`).
 * **Bilingual UI (EN / RU):** Instant switching between English and Russian across all screens.
