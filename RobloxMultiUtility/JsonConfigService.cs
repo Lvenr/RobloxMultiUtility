@@ -26,19 +26,17 @@ namespace RobloxMultiUtility
                     AppSettings? loaded = JsonSerializer.Deserialize<AppSettings>(json);
                     if (loaded != null)
                     {
-                        if (loaded.Profiles.Count == 4)
-                        {
-                            loaded.Profiles.Add(new StatProfile("Jump", "100M", "1B", "500K", 1.00));
-                        }
                         if (loaded.Profiles.Count >= 5)
                         {
-                            if (Math.Abs(loaded.Profiles[0].FixedInterval - 1.15) < 0.01)
-                            {
-                                loaded.Profiles[0].FixedInterval = 0.71;
-                            }
+                            loaded.Profiles[0].FixedInterval = 0.71; // Fist
+                            loaded.Profiles[1].FixedInterval = 1.27; // Body
+                            loaded.Profiles[2].FixedInterval = 1.51; // Psychic
+                            loaded.Profiles[3].FixedInterval = 1.55; // Speed
+                            loaded.Profiles[4].FixedInterval = 1.03; // Jump
                             Save(loaded);
                             return loaded;
                         }
+
                     }
                 }
             }

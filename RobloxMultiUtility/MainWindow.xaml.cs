@@ -237,11 +237,11 @@ namespace RobloxMultiUtility
 
             DockPanel topHeader = new DockPanel();
             StackPanel titleStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            TextBlock t1 = new TextBlock { Text = "ROBLOX", FontSize = 20, FontWeight = FontWeights.Heavy };
+            TextBlock t1 = new TextBlock { Text = "RMU", FontSize = 20, FontWeight = FontWeights.Heavy };
             t1.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            TextBlock t2 = new TextBlock { Text = "PRO", FontSize = 20, FontWeight = FontWeights.Heavy, Margin = new Thickness(6, 0, 0, 0) };
+            TextBlock t2 = new TextBlock { Text = "", FontSize = 20, FontWeight = FontWeights.Heavy, Margin = new Thickness(6, 0, 0, 0) };
             t2.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
-            TextBlock tVer = new TextBlock { Text = "alpha v1.0", FontSize = 12, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10, 0, 0, 3) };
+            TextBlock tVer = new TextBlock { Text = "alpha v1.1", FontSize = 12, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10, 0, 0, 3) };
             tVer.SetResourceReference(TextBlock.ForegroundProperty, "SubTextBrush");
             titleStack.Children.Add(t1);
             titleStack.Children.Add(t2);
@@ -313,9 +313,9 @@ namespace RobloxMultiUtility
             StackPanel navStack = new StackPanel();
             DockPanel.SetDock(navStack, Dock.Top);
             StackPanel logoPanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 2) };
-            TextBlock logo1 = new TextBlock { Text = "ROBLOX", FontSize = 18, FontWeight = FontWeights.Heavy };
+            TextBlock logo1 = new TextBlock { Text = "RMU", FontSize = 18, FontWeight = FontWeights.Heavy };
             logo1.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush");
-            TextBlock logo2 = new TextBlock { Text = "PRO", FontSize = 18, FontWeight = FontWeights.Heavy, Margin = new Thickness(5, 0, 0, 0) };
+            TextBlock logo2 = new TextBlock { Text = "", FontSize = 18, FontWeight = FontWeights.Heavy, Margin = new Thickness(5, 0, 0, 0) };
             logo2.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
             logoPanel.Children.Add(logo1);
             logoPanel.Children.Add(logo2);
@@ -363,9 +363,9 @@ namespace RobloxMultiUtility
             contentGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
             contentGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             StackPanel winBtns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            Button btnMiniHud = new Button { Content = "◰", Width = 30, Height = 24, Style = btnStyle, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0), ToolTip = "Mini HUD" };
-            Button btnMin = new Button { Content = "—", Width = 30, Height = 24, Style = btnStyle, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0) };
-            Button btnCls = new Button { Content = "✕", Width = 30, Height = 24, Style = btnStyle, Padding = new Thickness(0) };
+            Button btnMiniHud = new Button { Content = _uiBuilder.CreateVectorIcon("M 1,1 H 11 V 11 H 1 Z M 6,6 H 11 V 11 H 6 Z", 11), Width = 30, Height = 24, Style = btnStyle, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0), ToolTip = "Mini HUD" };
+            Button btnMin = new Button { Content = _uiBuilder.CreateVectorIcon("M 1,6 H 11", 10), Width = 30, Height = 24, Style = btnStyle, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0) };
+            Button btnCls = new Button { Content = _uiBuilder.CreateVectorIcon("M 1,1 L 11,11 M 11,1 L 1,11", 10), Width = 30, Height = 24, Style = btnStyle, Padding = new Thickness(0) };
             btnMiniHud.Click += (s, e) => ToggleMiniHud(true);
             btnMin.Click += (s, e) => UiAnimator.AnimateMinimize(this, _settings.AlphaPercent / 100.0);
             btnCls.Click += (s, e) => Close();
@@ -405,7 +405,9 @@ namespace RobloxMultiUtility
             infoStack.Children.Add(topLine);
             infoStack.Children.Add(_txtHudGuard);
             Grid.SetColumn(infoStack, 0);
-            Button btnExpand = new Button { Content = "❐", Width = 28, Height = 28, Style = btnStyle, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+            Button btnExpand = new Button {
+                Content = _uiBuilder.CreateVectorIcon("M 3,1 H 11 V 9 H 9 M 1,3 H 9 V 11 H 1 Z", 11),
+                Width = 28, Height = 28, Style = btnStyle, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
             btnExpand.Click += (s, e) => ToggleMiniHud(false);
             Grid.SetColumn(btnExpand, 1);
             _miniHudScreen.Children.Add(infoStack);
@@ -567,7 +569,7 @@ namespace RobloxMultiUtility
             summaryGrid.Children.Add(_uiBuilder.CreateCard(timeBox, new Thickness(0, 0, 5, 0), new Thickness(8)));
             summaryGrid.Children.Add(_uiBuilder.CreateCard(tokBox, new Thickness(5, 0, 0, 0), new Thickness(8)));
             _panelStats.Children.Add(summaryGrid);
-            string[] statLabels = new string[] { "Fist:", "Strength:", "Psychic:", "Speed:", "Jump:" };
+            string[] statLabels = new string[] { "Fist:", "Body:", "Psychic:", "Speed:", "Jump:" };
             for (int i = 0; i < 5; i++)
             {
                 Grid row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
@@ -877,12 +879,12 @@ namespace RobloxMultiUtility
                     {
                         SystemSounds.Hand.Play();
                         Topmost = true;
-                        _txtCalcStatus.Text = Tr("🚨 КРИТИЧЕСКИ МАЛО HP! УХОДИТЕ!", "🚨 CRITICAL LOW HP! RETREAT!");
+                        _txtCalcStatus.Text = Tr(" ОЧЕНЬ МАЛО ХП", " TOO LOW HP");
                     }
                     else
                     {
                         SystemSounds.Beep.Play();
-                        _txtCalcStatus.Text = Tr("⚠️ ВНИМАНИЕ: ВАС БЬЮТ!", "⚠️ WARNING: TAKING DAMAGE!");
+                        _txtCalcStatus.Text = Tr("Вы получаете урон!", "Taking damage!");
                     }
                     SyncMiniHudData();
                 });
@@ -1017,7 +1019,7 @@ namespace RobloxMultiUtility
             ? Tr("Сканирую дорожки D F J K...", "Scanning D F J K lanes...")
             : Tr("Нажмите F7 в игре для старта", "Press F7 in-game to start");
             _lblAfkSec.Text = Tr("Введите интервал в секундах (5-900):", "Enter interval in seconds (5-900):");
-            _btnAfkMode.Content = _settings.AfkMode == 0 ? Tr("Действие: Клик ЛКМ", "Action: Left Click") : Tr("Действие: Прыжок (Space)", "Action: Jump (Space)");
+            _btnAfkMode.Content = _settings.AfkMode == 0 ? Tr("Действие: Фон (Без кликов)", "Action: Silent Background") : Tr("Действие: Прыжок (Фон)", "Action: Jump (Background)");
             _btnToggleAfk.Content = _antiAfkService.IsRunning ? Tr("ОСТАНОВИТЬ АНТИ-АФК (F6)", "STOP ANTI-AFK (F6)") : Tr("ЗАПУСТИТЬ АНТИ-АФК (F6)", "START ANTI-AFK (F6)");
             _lblAfkInfo.Text = Tr("Предотвращает выход из сервера Roblox через 20 минут бездействия. Нажмите F6 в игре.", "Prevents Roblox from disconnecting or server-hopping you after 20 minutes of inactivity. Press F6 anytime in-game.");
             _btnLang.Content = _settings.Lang == 0 ? "Язык: RU" : "Lang: EN";

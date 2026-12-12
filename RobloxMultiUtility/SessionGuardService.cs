@@ -15,8 +15,9 @@ namespace RobloxMultiUtility
         private volatile bool _isRunning = false;
 
         public event Action<string>? OnAlertTriggered; // "DEATH" или "DISCONNECT"
-        public event Action<bool>? OnTakingDamage;    // true = мало HP (красное), false = обычный урон
+        public event Action<bool>? OnTakingDamage;    // true = очень мало HP (красный), false = урон (жёлтый)
         public event Action? OnHpRecovered;           // HP восстановилось
+        public event Action<int>? OnHpPercentUpdated;
         public bool IsRunning => _isRunning;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -26,6 +27,28 @@ namespace RobloxMultiUtility
             public int Top;
             public int Right;
             public int Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BitmapInfoHeader
+        {
+            public uint biSize;
+            public int biWidth;
+            public int biHeight;
+            public ushort biPlanes;
+            public ushort biBitCount;
+            public uint biCompression;
+            public uint biSizeImage;
+            public int biXPelsPerMeter;
+            public int biYPelsPerMeter;
+            public uint biClrUsed;
+            public uint biClrImportant;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct BitmapInfo
+        {
+            public BitmapInfoHeader bmiHeader;
         }
 
         [DllImport("user32.dll")]
@@ -56,7 +79,7 @@ namespace RobloxMultiUtility
         private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
 
         [DllImport("gdi32.dll")]
-        private static extern uint GetPixel(IntPtr hdc, int nXPos, int nYPos);
+        private static extern int GetDIBits(IntPtr hdc, IntPtr hbmp, uint uStartScan, uint cScanLines, byte[] lpvBits, ref BitmapInfo lpbi, uint uUsage);
 
         [DllImport("gdi32.dll")]
         private static extern bool DeleteObject(IntPtr hObject);
@@ -75,98 +98,69 @@ namespace RobloxMultiUtility
 
             Task.Run(async () =>
             {
-            string? activeLogFile = GetLatestRobloxLog();
-            long lastLogPosition = 0;
+                string? activeLogFile = GetLatestRobloxLog();
+                long lastLogPosition = 0;
 
-            if (activeLogFile != null && File.Exists(activeLogFile))
-            {
-                try
+                if (activeLogFile != null && File.Exists(activeLogFile))
                 {
-                    using FileStream fs = new FileStream(activeLogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    lastLogPosition = fs.Length;
-                }
-                catch { }
-            }
-
-            bool wasHudVisible = false;
-            int missingBothAnchorsFrames = 0;
-
-            bool isCurrentlyInWarning = false;
-            long lastDamageBeepMs = 0;
-
-            while (!token.IsCancellationRequested)
-            {
-                long nowMs = Environment.TickCount64;
-
-                // 1. Проверка логов Roblox на дисконнект / кик (работает в любом состоянии окна)
-                if (CheckDisconnectInLogs(ref activeLogFile, ref lastLogPosition))
-                {
-                    _isRunning = false;
-                    OnAlertTriggered?.Invoke("DISCONNECT");
-                    break;
-                }
-
-                // 2. Прямой захват буфера окна Roblox через PrintWindow (работает, даже если Roblox перекрыт другими окнами)
-                IntPtr robloxHwnd = GetRobloxWindowHandle();
-                if (robloxHwnd != IntPtr.Zero && !IsIconic(robloxHwnd) && GetWindowRect(robloxHwnd, out Rect winRect))
-                {
-                    int winW = winRect.Right - winRect.Left;
-                    int winH = winRect.Bottom - winRect.Top;
-
-                    if (winW > 250 && winH > 180)
+                    try
                     {
-                        IntPtr hdcScreen = GetDC(IntPtr.Zero);
-                        IntPtr hdcMem = CreateCompatibleDC(hdcScreen);
-                        IntPtr hbm = CreateCompatibleBitmap(hdcScreen, winW, winH);
-                        IntPtr oldBm = SelectObject(hdcMem, hbm);
+                        using FileStream fs = new FileStream(activeLogFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                        lastLogPosition = fs.Length;
+                    }
+                    catch { }
+                }
 
-                        try
+                bool wasHudVisible = false;
+                int missingBothAnchorsFrames = 0;
+
+                bool isCurrentlyInWarning = false;
+                long lastDamageBeepMs = 0;
+                long lastLogCheckMs = 0;
+
+                while (!token.IsCancellationRequested)
+                {
+                    long nowMs = Environment.TickCount64;
+
+                    // 1. Проверка логов Roblox на дисконнект / кик (раз в 600 мс)
+                    if (nowMs - lastLogCheckMs >= 600)
+                    {
+                        lastLogCheckMs = nowMs;
+                        if (CheckDisconnectInLogs(ref activeLogFile, ref lastLogPosition))
                         {
-                            // Флаг 2 (PW_RENDERFULLCONTENT) считывает DirectX-содержимое окна напрямую из DWM
-                            if (PrintWindow(robloxHwnd, hdcMem, 2))
+                            _isRunning = false;
+                            OnAlertTriggered?.Invoke("DISCONNECT");
+                            break;
+                        }
+                    }
+
+                    // 2. Захват буфера самого окна Roblox через PrintWindow (работает в фоне под Alt+Tab / YouTube!)
+                    IntPtr robloxHwnd = GetRobloxWindowHandle();
+                    if (robloxHwnd != IntPtr.Zero && !IsIconic(robloxHwnd) && GetWindowRect(robloxHwnd, out Rect winRect))
+                    {
+                        int winW = winRect.Right - winRect.Left;
+                        int winH = winRect.Bottom - winRect.Top;
+
+                        if (winW > 250 && winH > 180)
+                        {
+                            byte[]? windowPixels = CaptureWindowDirectBgra(robloxHwnd, winW, winH);
+
+                            // Если буфер не чёрный (DWM отдал картинку окна Roblox из фона)
+                            if (windowPixels != null && !IsBufferAllBlack(windowPixels, winW, winH))
                             {
                                 uint dpi = GetDpiForWindow(robloxHwnd);
                                 double dpiScale = (dpi > 0) ? (dpi / 96.0) : 1.0;
+                                int stride = winW * 4;
 
-                                // Координаты теперь локальные (от 0, 0 внутри самого окна Roblox)
-                                int menuW = Math.Clamp((int)(winW * 0.13), 80, (int)(190 * dpiScale));
-                                int menuH = Math.Clamp((int)(winH * 0.11), 45, (int)(120 * dpiScale));
-                                int menuX = Math.Max(0, winW - menuW - (int)(4 * dpiScale));
-                                int menuY = Math.Max(0, winH - menuH - (int)(4 * dpiScale));
-                                bool isMenuVisible = IsMenuButtonPresent(hdcMem, menuX, menuY, menuW, menuH);
+                                // 3. Проверка HP в правом верхнем углу (локальные координаты окна: 0..winW, 0..winH)
+                                int scanW = Math.Clamp((int)(winW * 0.17), 135, (int)(280 * dpiScale));
+                                int scanH = Math.Clamp((int)(winH * 0.09), 45, (int)(90 * dpiScale));
+                                int scanX = Math.Max(0, winW - scanW - (int)(4 * dpiScale));
+                                int scanY = 2;
 
-                                int currencyW = Math.Clamp((int)(winW * 0.18), 110, (int)(260 * dpiScale));
-                                int currencyH = Math.Clamp((int)(winH * 0.08), 35, (int)(85 * dpiScale));
-                                int currencyX = Math.Max(0, menuX - currencyW);
-                                int currencyY = Math.Max(0, winH - currencyH - (int)(4 * dpiScale));
-                                bool isCurrencyHudVisible = IsBottomCurrencyHudPresent(hdcMem, currencyX, currencyY, currencyW, currencyH);
+                                int hpAlertState = ScanHpInWindowBuffer(windowPixels, stride, scanX, scanY, scanW, scanH, dpiScale);
 
-                                if (isMenuVisible || isCurrencyHudVisible)
-                                {
-                                    wasHudVisible = true;
-                                    missingBothAnchorsFrames = 0;
-                                }
-                                else if (wasHudVisible)
-                                {
-                                    missingBothAnchorsFrames++;
-                                    if (missingBothAnchorsFrames >= 2)
-                                    {
-                                        _isRunning = false;
-                                        OnAlertTriggered?.Invoke("DEATH");
-                                        break;
-                                    }
-                                }
-
-                                // Проверка полоски HP в правом верхнем углу окна Roblox
-                                int topBarOffset = (int)(10 * dpiScale);
-                                int scanW = Math.Clamp((int)(winW * 0.18), 110, (int)(280 * dpiScale));
-                                int scanH = Math.Clamp((int)(winH * 0.11), 40, (int)(90 * dpiScale));
-                                int scanX = Math.Max(0, winW - scanW - (int)(10 * dpiScale));
-                                int scanY = Math.Max(0, topBarOffset);
-
-                                int hpStatus = ScanHpBarStatus(hdcMem, scanX, scanY, scanW, scanH);
-
-                                if (hpStatus == 2)
+                                if (hpAlertState == 2)
                                 {
                                     isCurrentlyInWarning = true;
                                     if ((nowMs - lastDamageBeepMs) > 700)
@@ -175,43 +169,52 @@ namespace RobloxMultiUtility
                                         OnTakingDamage?.Invoke(true);
                                     }
                                 }
-                                else if (hpStatus == 1)
+                                else if (hpAlertState == 1)
                                 {
-                                    if (isCurrentlyInWarning && isBodyTraining)
+                                    isCurrentlyInWarning = true;
+                                    if ((nowMs - lastDamageBeepMs) > 2000)
                                     {
-                                        isCurrentlyInWarning = false;
-                                        OnHpRecovered?.Invoke();
-                                    }
-                                    else if (!isBodyTraining)
-                                    {
-                                        isCurrentlyInWarning = true;
-                                        if ((nowMs - lastDamageBeepMs) > 3000)
-                                        {
-                                            lastDamageBeepMs = nowMs;
-                                            OnTakingDamage?.Invoke(false);
-                                        }
+                                        lastDamageBeepMs = nowMs;
+                                        OnTakingDamage?.Invoke(false);
                                     }
                                 }
+
                                 else if (isCurrentlyInWarning)
                                 {
                                     isCurrentlyInWarning = false;
                                     OnHpRecovered?.Invoke();
                                 }
+
+                                // 4. Проверка смерти в фоне по правому нижнему углу (MENU + череп/кристалл)
+                                int hudAreaW = Math.Clamp((int)(winW * 0.30), 190, (int)(440 * dpiScale));
+                                int hudAreaH = Math.Clamp((int)(winH * 0.11), 45, (int)(115 * dpiScale));
+                                int hudAreaX = Math.Max(0, winW - hudAreaW - (int)(4 * dpiScale));
+                                int hudAreaY = Math.Max(0, winH - hudAreaH - (int)(4 * dpiScale));
+
+                                bool isHudAlive = CheckBottomRightHudInBuffer(windowPixels, stride, hudAreaX, hudAreaY, hudAreaW, hudAreaH);
+
+                                if (isHudAlive)
+                                {
+                                    wasHudVisible = true;
+                                    missingBothAnchorsFrames = 0;
+                                }
+                                else if (wasHudVisible)
+                                {
+                                    missingBothAnchorsFrames++;
+                                    if (missingBothAnchorsFrames >= 4)
+                                    {
+                                        _isRunning = false;
+                                        OnAlertTriggered?.Invoke("DEATH");
+                                        break;
+                                    }
+                                }
                             }
                         }
-                        finally
-                        {
-                            SelectObject(hdcMem, oldBm);
-                            DeleteObject(hbm);
-                            DeleteDC(hdcMem);
-                            ReleaseDC(IntPtr.Zero, hdcScreen);
-                        }
                     }
-                }
 
-                try
-                {
-                        await Task.Delay(450, token);
+                    try
+                    {
+                        await Task.Delay(200, token);
                     }
                     catch (TaskCanceledException)
                     {
@@ -221,101 +224,181 @@ namespace RobloxMultiUtility
                 _isRunning = false;
             }, token);
         }
+
         public void Stop()
         {
             _isRunning = false;
             _cts?.Cancel();
         }
-        private bool IsMenuButtonPresent(IntPtr hdcMem, int x, int y, int width, int height)
+
+        /// <summary>
+        /// /// Считывает пиксели напрямую из буфера окна Roblox через PrintWindow (работает даже под YouTube по Alt+Tab)
+        /// 
+        private byte[]? CaptureWindowDirectBgra(IntPtr hwnd, int width, int height)
         {
-            int yellowOrangePixels = 0;
-            for (int py = y; py < y + height; py += 2)
+            IntPtr hdcScreen = GetDC(IntPtr.Zero);
+            IntPtr hdcMem = CreateCompatibleDC(hdcScreen);
+            IntPtr hbm = CreateCompatibleBitmap(hdcScreen, width, height);
+            IntPtr oldBm = SelectObject(hdcMem, hbm);
+            try
             {
-                for (int px = x; px < x + width; px += 2)
+                // PW_RENDERFULLCONTENT (2) захватывает DirectX-окно в фоне
+                if (!PrintWindow(hwnd, hdcMem, 2))
+                    return null;
+                BitmapInfo bmi = new BitmapInfo();
+                bmi.bmiHeader.biSize = (uint)Marshal.SizeOf(typeof(BitmapInfoHeader));
+                bmi.bmiHeader.biWidth = width;
+                bmi.bmiHeader.biHeight = -height;
+                bmi.bmiHeader.biPlanes = 1;
+                bmi.bmiHeader.biBitCount = 32;
+                bmi.bmiHeader.biCompression = 0;
+                byte[] buffer = new byte[width * height * 4];
+                int lines = GetDIBits(hdcMem, hbm, 0, (uint)height, buffer, ref bmi, 0);
+                return lines > 0 ? buffer : null;
+            }
+            finally
+            {
+                SelectObject(hdcMem, oldBm);
+                DeleteObject(hbm);
+                DeleteDC(hdcMem);
+                ReleaseDC(IntPtr.Zero, hdcScreen);
+            }
+        }
+        private bool IsBufferAllBlack(byte[] pixels, int width, int height)
+        {
+            int stride = width * 4;
+            int[] sampleY = { height / 2, 35, height - 40 };
+            int[] sampleX = { width / 2, width - 60, width - 60 };
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = sampleY[i] * stride + sampleX[i] * 4;
+                if (idx >= 0 && idx + 2 < pixels.Length)
                 {
-                    uint pixel = GetPixel(hdcMem, px, py);
-                    byte r = (byte)(pixel & 0xFF);
-                    byte g = (byte)((pixel >> 8) & 0xFF);
-                    byte b = (byte)((pixel >> 16) & 0xFF);
-                    if (r > 195 && g >= 125 && b < 140 && (r - b) > 95)
-                    {
-                        yellowOrangePixels++;
-                        if (yellowOrangePixels >= 10) return true;
-                    }
+                    if (pixels[idx] > 0 || pixels[idx + 1] > 0 || pixels[idx + 2] > 0)
+                        return false;
                 }
             }
-            return false;
+            return true;
         }
-        private bool IsBottomCurrencyHudPresent(IntPtr hdcMem, int x, int y, int width, int height)
+        private int ScanHpInWindowBuffer(byte[] pixels, int stride, int areaX, int areaY, int areaW, int areaH, double dpiScale)
         {
-            int skullGoldPixels = 0;
-            int crystalBluePixels = 0;
-            for (int py = y; py < y + height; py += 2)
+            int vertCheckOffset = Math.Max(9, (int)(11 * dpiScale));
+            int endY = areaY + areaH - 2;
+            int endX = areaX + areaW - 10;
+
+            for (int y = areaY + vertCheckOffset; y < endY; y++)
             {
-                for (int px = x; px < x + width; px += 2)
+                int rowOffset = y * stride;
+                int topRowOffset = (y - vertCheckOffset) * stride;
+
+                // Начинаем с areaX + 2, чтобы всегда можно было проверить 1-2 пикселя левее (рамку HUD)
+                for (int x = areaX + 2; x < endX; x++)
                 {
-                    uint pixel = GetPixel(hdcMem, px, py);
-                    byte r = (byte)(pixel & 0xFF);
-                    byte g = (byte)((pixel >> 8) & 0xFF);
-                    byte b = (byte)((pixel >> 16) & 0xFF);
-                    if (r > 205 && g > 150 && b < 80 && (r - b) > 135)
+                    int idx = rowOffset + x * 4;
+                    byte b = pixels[idx];
+                    byte g = pixels[idx + 1];
+                    byte r = pixels[idx + 2];
+
+                    // Проверяем, есть ли тёмная рамка HUD слева (на 1 или 2 пикселя левее, учитывая anti-aliasing)
+                    bool hasDarkFrameLeft = IsDarkHudBorder(pixels, rowOffset + (x - 1) * 4) ||
+                                            IsDarkHudBorder(pixels, rowOffset + (x - 2) * 4);
+
+                    if (!hasDarkFrameLeft) continue;
+
+                    int idxAbove = topRowOffset + x * 4;
+                    byte bTop = pixels[idxAbove];
+                    byte gTop = pixels[idxAbove + 1];
+                    byte rTop = pixels[idxAbove + 2];
+
+                    // 1. КРАСНЫЙ (критически мало HP): тёмная рамка слева + 3 красных пикселя подряд
+                    if (IsRedHpInterval(r, g, b) && !IsRedHpInterval(rTop, gTop, bTop))
                     {
-                        skullGoldPixels++;
-                    }
-                    else if (b > 200 && g > 130 && r < 95 && (b - r) > 115)
-                    {
-                        crystalBluePixels++;
-                    }
-                    if (skullGoldPixels >= 6 || crystalBluePixels >= 5) return true;
-                }
-            }
-            return false;
-        }
-        private int ScanHpBarStatus(IntPtr hdcMem, int x, int y, int width, int height)
-        {
-            int greenPixels = 0;
-            int totalRedPixels = 0;
-            int maxRedStreakInRow = 0;
-            for (int py = y; py < y + height; py += 2)
-            {
-                int currentRowRedStreak = 0;
-                for (int px = x; px < x + width; px += 2)
-                {
-                    uint pixel = GetPixel(hdcMem, px, py);
-                    byte r = (byte)(pixel & 0xFF);
-                    byte g = (byte)((pixel >> 8) & 0xFF);
-                    byte b = (byte)((pixel >> 16) & 0xFF);
-                    if (g > 145 && (g - b) > 55)
-                    {
-                        greenPixels++;
-                        currentRowRedStreak = 0;
-                    }
-                    else if (r > 195 && g < 130 && b < 90 && (r - g) > 80 && (r - b) > 115)
-                    {
-                        totalRedPixels++;
-                        currentRowRedStreak++;
-                        if (currentRowRedStreak > maxRedStreakInRow)
+                        bool all3Red = true;
+                        for (int k = 1; k < 3; k++)
                         {
-                            maxRedStreakInRow = currentRowRedStreak;
+                            int idxK = rowOffset + (x + k) * 4;
+                            if (!IsRedHpInterval(pixels[idxK + 2], pixels[idxK + 1], pixels[idxK]))
+                            {
+                                all3Red = false;
+                                break;
+                            }
                         }
+                        if (all3Red) return 2;
                     }
-                    else
+
+                    // 2. ЖЁЛТЫЙ (получение урона): тёмная рамка слева + 6 жёлтых пикселей подряд
+                    if (IsYellowHpInterval(r, g, b) && !IsYellowHpInterval(rTop, gTop, bTop))
                     {
-                        currentRowRedStreak = 0;
+                        bool all6Yellow = true;
+                        for (int k = 1; k < 6; k++)
+                        {
+                            int idxK = rowOffset + (x + k) * 4;
+                            if (!IsYellowHpInterval(pixels[idxK + 2], pixels[idxK + 1], pixels[idxK]))
+                            {
+                                all6Yellow = false;
+                                break;
+                            }
+                        }
+                        if (all6Yellow) return 1;
                     }
                 }
             }
-            int totalSampled = (width / 2) * (height / 2);
-            if (totalRedPixels > totalSampled * 0.25)
-            {
-                return greenPixels >= 4 ? 1 : 0;
-            }
-            if (greenPixels < 4 && maxRedStreakInRow >= 6 && maxRedStreakInRow <= 45)
-            {
-                return 2;
-            }
-            if (greenPixels >= 4) return 1;
             return 0;
+        }
+
+        private bool IsDarkHudBorder(byte[] pixels, int idx)
+        {
+            byte b = pixels[idx];
+            byte g = pixels[idx + 1];
+            byte r = pixels[idx + 2];
+
+            // Тёмный или полупрозрачный серый контур капсулы HP (отсекает жёлтые стены и солнце)
+            return r <= 115 && g <= 115 && b <= 115 &&
+                   Math.Abs(r - g) <= 25 && Math.Abs(r - b) <= 25;
+        }
+
+
+        // Ярко-красная «капля» низкого HP (R > 205 — легко отделяется от тёмно-красной стены за спиной, где R ~ 110)
+        private bool IsRedHpInterval(byte r, byte g, byte b)
+        {
+            return (r >= 205 && r <= 255) &&
+                   (g >= 0 && g <= 75) &&
+                   (b >= 0 && b <= 65) &&
+                   (r - g) > 140;
+        }
+
+        private bool IsYellowHpInterval(byte r, byte g, byte b)
+        {
+            return (r >= 150 && r <= 255) &&
+                   (g >= 120 && g <= 255) &&
+                   (b >= 0 && b <= 115) &&
+                   (r - b) > 85 &&
+                   (g - b) > 65;
+        }
+
+        private bool CheckBottomRightHudInBuffer(byte[] pixels, int stride, int areaX, int areaY, int areaW, int areaH)
+        {
+            int hudMarkers = 0;
+            int endY = areaY + areaH;
+            int endX = areaX + areaW;
+            for (int y = areaY; y < endY; y += 2)
+            {
+                int rowOffset = y * stride;
+                for (int x = areaX; x < endX; x += 2)
+                {
+                    int idx = rowOffset + x * 4;
+                    byte b = pixels[idx];
+                    byte g = pixels[idx + 1];
+                    byte r = pixels[idx + 2];
+                    if ((r > 195 && g >= 125 && b < 140 && (r - b) > 95) ||
+                    (b > 200 && g > 130 && r < 95 && (b - r) > 115))
+                    {
+                        hudMarkers++;
+                        if (hudMarkers >= 10) return true;
+                    }
+                }
+            }
+            return false;
         }
         private IntPtr GetRobloxWindowHandle()
         {
@@ -385,4 +468,3 @@ namespace RobloxMultiUtility
         }
     }
 }
-

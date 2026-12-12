@@ -15,6 +15,25 @@ namespace RobloxMultiUtility
             _resources = resources;
         }
 
+        public System.Windows.Shapes.Path CreateVectorIcon(string pathData, double size = 11)
+        {
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse(pathData),
+                Width = size,
+                Height = size,
+                Stretch = Stretch.Uniform,
+                StrokeThickness = 1.6,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "TextBrush");
+            return path;
+        }
+
+
         public Style CreateButtonStyle()
         {
             Style style = new Style(typeof(Button));

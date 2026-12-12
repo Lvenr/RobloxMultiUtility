@@ -51,11 +51,12 @@ namespace RobloxMultiUtility
             _profiles = new List<StatProfile>
             {
                 new StatProfile("Fist", "30B", "100B", "8.335M", 0.71),
-                new StatProfile("Strength (Body)", "10B", "50B", "4.2M", 1.25),
-                new StatProfile("Psychic", "5B", "25B", "2.5M", 1.50),
-                new StatProfile("Speed", "100M", "1B", "500K", 1.00),
-                new StatProfile("Jump", "100M", "1B", "500K", 1.00)
+                new StatProfile("Strength (Body)", "10B", "50B", "4.2M", 1.27),
+                new StatProfile("Psychic", "5B", "25B", "2.5M", 1.51),
+                new StatProfile("Speed", "100M", "1B", "500K", 1.55),
+                new StatProfile("Jump", "100M", "1B", "500K", 1.03)
             };
         }
+
     }
 }
